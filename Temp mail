@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TempMail Studio — Disposable Inbox & Gmail Alias Tool</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: radial-gradient(circle at top left, #eef2ff 0%, #f8fafc 45%, #f1f5f9 100%);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+    .glass-card {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(226, 232, 240, 0.9);
+      box-shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.08);
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin { animation: spin 0.9s linear infinite; }
+    @keyframes fadeUp {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .fade-up { animation: fadeUp 0.25s ease-out; }
+    .toast-enter { animation: fadeUp 0.2s ease-out; }
+    iframe.email-frame {
+      width: 100%;
+      min-height: 280px;
+      border: 1px solid #e2e8f0;
+      border-radius: 12px;
+      background: #ffffff;
+    }
+  </style>
+</head>
+<body class="text-slate-800 antialiased">
+  <div class="max-w-4xl mx-auto px-4 py-5 sm:py-8 pb-20">
+
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-3 mb-5">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">TempMail Studio</h1>
+          <p class="text-xs text-slate-500">Disposable Inbox &amp; Gmail Alias Generator</p>
+        </div>
+      </div>
+
+      <!-- Tabs -->
+      <nav class="flex bg-slate-200/80 p-1 rounded-xl text-xs sm:text-sm font-medium" role="tablist">
+        <button id="tabBtnInbox" type="button" role="tab" aria-selected="true"
+          class="px-3.5 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition-all">
+          Temp Inbox
+        </button>
+        <button id="tabBtnAlias" type="button" role="tab" aria-selected="false"
+          class="px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+          Gmail Alias
+        </button>
+      </nav>
+    </header>
+
+    <!-- Honest Info Pill -->
+    <div class="mb-5 px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200/80 text-amber-900 text-xs flex items-start gap-2.5">
+      <svg class="w-4 h-4 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+      <span>
+        <strong>Note:</strong> Ye emails normal signup/OTP sites ke liye hain (public disposable inboxes — sensitive account ke liye use na karein). <em>"Sign in with Google"</em> ke liye <strong>Gmail Alias</strong> tab try karein.
+      </span>
+    </div>
+
+    <!-- ================= TAB 1: TEMP INBOX ================= -->
+    <main id="panelInbox" class="space-y-5">
+
+      <!-- Active Email Card -->
+      <section class="glass-card rounded-2xl p-4 sm:p-6">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="flex items-center gap-2">
+            <span id="statusDot" class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+            <span id="statusText" class="text-xs font-medium text-slate-500">Ready</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-600">
+              <span>Server:</span>
+              <select id="providerSelect" class="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-medium text-slate-700 outline-none focus:border-indigo-400">
+                <option value="catchmail">catchmail.io (Fast)</option>
+                <option value="mailtm">mail.tm</option>
+                <option value="mailgw">mail.gw</option>
+              </select>
+            </label>
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+              <input id="autoRefreshToggle" type="checkbox" checked class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" />
+              Auto <span id="countdownLabel" class="mono text-[11px] text-slate-400"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Email Display Row -->
+        <div class="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+          <div class="flex-1 flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-3 min-w-0">
+            <span id="activeEmailText" class="mono text-sm sm:text-base font-semibold text-slate-900 truncate select-all">
+              No active inbox yet
+            </span>
+          </div>
+          <div class="flex gap-2 shrink-0">
+            <button id="copyEmailBtn" type="button" disabled
+              class="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors shadow-sm">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+              </svg>
+              Copy
+            </button>
+            <button id="refreshBtn" type="button" title="Refresh inbox"
+              class="inline-flex items-center justify-center px-3.5 py-3 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-sm font-medium transition-colors">
+              <svg id="refreshIcon" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Custom Prefix & Actions -->
+        <div class="mt-4 pt-4 border-t border-slate-100 flex flex-col sm:flex-row gap-2.5">
+          <div class="flex-1 flex items-center bg-white border border-slate-200 rounded-xl overflow-hidden focus-within:ring-2 focus-within:ring-indigo-500/30 focus-within:border-indigo-400">
+            <input id="customPrefixInput" type="text" placeholder="Optional prefix (e.g. rohit-test)"
+              class="flex-1 px-3 py-2 text-sm bg-transparent outline-none min-w-0" />
+            <span id="domainPreview" class="px-2.5 py-2 text-xs mono text-slate-500 bg-slate-50 border-l border-slate-200 truncate max-w-[150px]">
+              @catchmail.io
+            </span>
+          </div>
+          <div class="flex gap-2 shrink-0">
+            <button id="newEmailBtn" type="button"
+              class="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-medium transition-colors">
+              New Email
+            </button>
+            <button id="deleteAccountBtn" type="button" disabled
+              class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:bg-slate-100 disabled:text-slate-400 disabled:cursor-not-allowed text-rose-700 text-sm font-medium transition-colors">
+              Remove
+            </button>
+          </div>
+        </div>
+
+        <!-- API Error / Fallback Banner -->
+        <div id="apiErrorBanner" class="hidden mt-4 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 text-xs space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <p id="apiErrorMsg" class="font-medium leading-relaxed"></p>
+            <button id="dismissErrorBtn" type="button" class="text-rose-500 hover:text-rose-700 font-bold text-sm leading-none">&times;</button>
+          </div>
+          <p id="apiErrorDetail" class="hidden mono text-[11px] bg-white/80 border border-rose-200 rounded-lg px-2.5 py-1.5 text-rose-700 break-words"></p>
+          <div class="flex flex-wrap gap-2">
+            <button id="retryApiBtn" type="button" class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-medium">
+              Retry Sync
+            </button>
+            <button id="loadDemoBtn" type="button" class="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-100 border border-rose-200 text-rose-800 font-medium">
+              Preview Sample OTP
+            </button>
+            <a href="https://catchmail.io" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-700 font-medium">
+              Open catchmail.io ↗
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- Inbox List Card -->
+      <section class="glass-card rounded-2xl overflow-hidden">
+        <div class="px-4 sm:px-6 py-3.5 border-b border-slate-100 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-slate-900">Inbox</h2>
+            <span id="msgCountBadge" class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-slate-100 text-slate-600">0</span>
+          </div>
+          <button id="demoToolbarBtn" type="button" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">
+            + Test Sample Email
+          </button>
+        </div>
+
+        <div id="inboxList" class="divide-y divide-slate-100 min-h-[160px]">
+          <div class="px-6 py-12 text-center text-slate-400">
+            <svg class="w-10 h-10 mx-auto mb-2.5 text-slate-300" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+            </svg>
+            <p class="text-sm font-medium text-slate-500">Inbox khaali hai</p>
+            <p class="text-xs mt-1">Upar wala email copy karke signup/OTP bhejo — message yahan live dikhega.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Saved Accounts History -->
+      <section id="historySection" class="glass-card rounded-2xl p-4 sm:p-5 hidden">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Recent Temp Inboxes (Saved Locally)</h3>
+          <button id="clearHistoryBtn" type="button" class="text-xs text-slate-400 hover:text-rose-600 font-medium">Clear All</button>
+        </div>
+        <div id="historyList" class="space-y-2"></div>
+      </section>
+    </main>
+
+    <!-- ================= TAB 2: GMAIL ALIAS ================= -->
+    <main id="panelAlias" class="hidden space-y-5">
+      <section class="glass-card rounded-2xl p-4 sm:p-6 space-y-4">
+        <div>
+          <h2 class="text-base font-semibold text-slate-900">Gmail Alias Generator (<span class="mono text-indigo-600">+tag</span> &amp; dot trick)</h2>
+          <p class="text-xs text-slate-500 mt-1">
+            Apne real Gmail ko spam se bachao ya ek hi inbox se alag-alag testing accounts banao. Saare emails aapke real Gmail mein hi aayenge.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="realGmailInput" class="block text-xs font-medium text-slate-600 mb-1">Aapka Gmail address</label>
+            <input id="realGmailInput" type="email" placeholder="yourname@gmail.com"
+              class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-white outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400" />
+          </div>
+          <div>
+            <label for="aliasTagInput" class="block text-xs font-medium text-slate-600 mb-1">Site ya tag name (optional)</label>
+            <input id="aliasTagInput" type="text" placeholder="e.g. netflix, test1, shop"
+              class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-white outline-none focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-400" />
+          </div>
+        </div>
+
+        <button id="generateAliasBtn" type="button"
+          class="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors shadow-sm">
+          Generate Aliases
+        </button>
+
+        <div id="aliasResults" class="space-y-2 pt-2"></div>
+      </section>
+    </main>
+
+    <!-- Footer with Required Attribution -->
+    <footer class="mt-8 text-center text-xs text-slate-400 space-y-1">
+      <p>
+        Powered by <a href="https://catchmail.io" target="_blank" rel="noopener noreferrer" class="underline hover:text-indigo-600">catchmail.io</a> &amp; <a href="https://mail.tm" target="_blank" rel="noopener noreferrer" class="underline hover:text-indigo-600">mail.tm</a> free public APIs.
+      </p>
+      <p>Tip: Catchmail par har refresh ke beech ~20 sec ka gap rakhein.</p>
+    </footer>
+  </div>
+
+  <!-- Message Reader Modal -->
+  <div id="messageModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white w-full sm:max-w-2xl sm:rounded-2xl rounded-t-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden fade-up">
+      <div class="px-4 sm:px-6 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 id="modalSubject" class="text-base font-bold text-slate-900 break-words">Subject</h3>
+          <p id="modalFrom" class="text-xs text-slate-500 mt-0.5 truncate">From</p>
+          <p id="modalDate" class="text-[11px] text-slate-400 mt-0.5"></p>
+        </div>
+        <button id="closeModalBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0" aria-label="Close">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Detected OTP Highlight -->
+      <div id="modalOtpBar" class="hidden px-4 sm:px-6 py-2.5 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between gap-2">
+        <div class="text-xs text-emerald-900">
+          Detected OTP: <span id="modalOtpCode" class="mono font-bold text-sm text-emerald-700 ml-1"></span>
+        </div>
+        <button id="modalCopyOtpBtn" type="button" class="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">
+          Copy OTP
+        </button>
+      </div>
+
+      <div class="p-4 sm:p-6 overflow-y-auto flex-1">
+        <div id="modalBodyContainer"></div>
+      </div>
+
+      <div class="px-4 sm:px-6 py-3 border-t border-slate-100 bg-slate-50 flex items-center justify-between">
+        <button id="modalDeleteMsgBtn" type="button" class="text-xs font-semibold text-rose-600 hover:text-rose-800 px-2.5 py-1.5 rounded-lg hover:bg-rose-50">
+          Delete Message
+        </button>
+        <button id="modalCloseFooterBtn" type="button" class="px-4 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Modal -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-4 fade-up">
+      <h3 id="confirmTitle" class="text-base font-bold text-slate-900">Confirm Action</h3>
+      <p id="confirmText" class="text-sm text-slate-600"></p>
+      <div class="flex justify-end gap-2">
+        <button id="confirmCancelBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium">Cancel</button>
+        <button id="confirmOkBtn" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 items-center pointer-events-none px-4 w-full max-w-sm"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const CATCHMAIL_API = 'https://api.catchmail.io';
+      const MAILTM_APIS = {
+        mailtm: 'https://api.mail.tm',
+        mailgw: 'https://api.mail.gw'
+      };
+      const STORAGE_KEY = 'tempmail_studio_accounts_v2';
+
+      const state = {
+        provider: 'catchmail', // 'catchmail' | 'mailtm' | 'mailgw'
+        domains: [],
+        activeAccount: null, // { provider, id, address, password, token, createdAt, isDemo }
+        messages: [],
+        savedAccounts: [],
+        selectedMessage: null,
+        countdown: 22,
+        timerId: null,
+        isBusy: false,
+        pendingConfirmAction: null
+      };
+
+      const el = {
+        tabBtnInbox: document.getElementById('tabBtnInbox'),
+        tabBtnAlias: document.getElementById('tabBtnAlias'),
+        panelInbox: document.getElementById('panelInbox'),
+        panelAlias: document.getElementById('panelAlias'),
+
+        statusDot: document.getElementById('statusDot'),
+        statusText: document.getElementById('statusText'),
+        providerSelect: document.getElementById('providerSelect'),
+        autoRefreshToggle: document.getElementById('autoRefreshToggle'),
+        countdownLabel: document.getElementById('countdownLabel'),
+        activeEmailText: document.getElementById('activeEmailText'),
+        copyEmailBtn: document.getElementById('copyEmailBtn'),
+        refreshBtn: document.getElementById('refreshBtn'),
+        refreshIcon: document.getElementById('refreshIcon'),
+        customPrefixInput: document.getElementById('customPrefixInput'),
+        domainPreview: document.getElementById('domainPreview'),
+        newEmailBtn: document.getElementById('newEmailBtn'),
+        deleteAccountBtn: document.getElementById('deleteAccountBtn'),
+
+        apiErrorBanner: document.getElementById('apiErrorBanner'),
+        apiErrorMsg: document.getElementById('apiErrorMsg'),
+        apiErrorDetail: document.getElementById('apiErrorDetail'),
+        dismissErrorBtn: document.getElementById('dismissErrorBtn'),
+        retryApiBtn: document.getElementById('retryApiBtn'),
+        loadDemoBtn: document.getElementById('loadDemoBtn'),
+
+        msgCountBadge: document.getElementById('msgCountBadge'),
+        demoToolbarBtn: document.getElementById('demoToolbarBtn'),
+        inboxList: document.getElementById('inboxList'),
+        historySection: document.g

@@ -356,4 +356,742 @@
         msgCountBadge: document.getElementById('msgCountBadge'),
         demoToolbarBtn: document.getElementById('demoToolbarBtn'),
         inboxList: document.getElementById('inboxList'),
-        historySection: document.g
+                historySection: document.getElementById('historySection'),
+        clearHistoryBtn: document.getElementById('clearHistoryBtn'),
+        historyList: document.getElementById('historyList'),
+
+        realGmailInput: document.getElementById('realGmailInput'),
+        aliasTagInput: document.getElementById('aliasTagInput'),
+        generateAliasBtn: document.getElementById('generateAliasBtn'),
+        aliasResults: document.getElementById('aliasResults'),
+
+        messageModal: document.getElementById('messageModal'),
+        modalSubject: document.getElementById('modalSubject'),
+        modalFrom: document.getElementById('modalFrom'),
+        modalDate: document.getElementById('modalDate'),
+        closeModalBtn: document.getElementById('closeModalBtn'),
+        modalOtpBar: document.getElementById('modalOtpBar'),
+        modalOtpCode: document.getElementById('modalOtpCode'),
+        modalCopyOtpBtn: document.getElementById('modalCopyOtpBtn'),
+        modalBodyContainer: document.getElementById('modalBodyContainer'),
+        modalDeleteMsgBtn: document.getElementById('modalDeleteMsgBtn'),
+        modalCloseFooterBtn: document.getElementById('modalCloseFooterBtn'),
+
+        confirmModal: document.getElementById('confirmModal'),
+        confirmTitle: document.getElementById('confirmTitle'),
+        confirmText: document.getElementById('confirmText'),
+        confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+        confirmOkBtn: document.getElementById('confirmOkBtn'),
+
+        toastContainer: document.getElementById('toastContainer')
+      };
+
+      // ---------- Helpers ----------
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#039;');
+      }
+
+      function randomString(len = 10) {
+        const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+        let out = '';
+        for (let i = 0; i < len; i++) {
+          out += chars[Math.floor(Math.random() * chars.length)];
+        }
+        return out;
+      }
+
+      function sanitizePrefix(val) {
+        return String(val || '')
+          .toLowerCase()
+          .trim()
+          .replace(/[^a-z0-9._-]/g, '');
+      }
+
+      function formatDate(dateStr) {
+        if (!dateStr) return '';
+        const d = new Date(dateStr);
+        if (isNaN(d.getTime())) return String(dateStr);
+        return d.toLocaleString(undefined, {
+          day: '2-digit',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit'
+        });
+      }
+
+      function extractOtp(text) {
+        if (!text) return null;
+        const clean = String(text).replace(/\s+/g, ' ');
+        const keywordMatch = clean.match(/(?:otp|code|verification|pin|passcode)[^0-9]{0,20}(\d{4,8})\b/i);
+        if (keywordMatch) return keywordMatch[1];
+        const fallback = clean.match(/\b(\d{6})\b/);
+        return fallback ? fallback[1] : null;
+      }
+
+      function showToast(msg, type = 'info') {
+        const colors = {
+          info: 'bg-slate-900 text-white',
+          success: 'bg-emerald-600 text-white',
+          error: 'bg-rose-600 text-white'
+        };
+        const toast = document.createElement('div');
+        toast.className = `toast-enter px-4 py-2.5 rounded-xl text-xs font-medium shadow-lg ${colors[type] || colors.info}`;
+        toast.textContent = msg;
+        el.toastContainer.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.2s';
+          setTimeout(() => toast.remove(), 220);
+        }, 2600);
+      }
+
+      async function copyText(text, label = 'Copied!') {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          showToast(label, 'success');
+        } catch {
+          showToast('Copy failed — manually select karein', 'error');
+        }
+      }
+
+      function setStatus(text, tone = 'idle') {
+        el.statusText.textContent = text;
+        const dotMap = {
+          idle: 'bg-slate-300',
+          loading: 'bg-amber-400 animate-pulse',
+          live: 'bg-emerald-500',
+          error: 'bg-rose-500'
+        };
+        el.statusDot.className = `w-2.5 h-2.5 rounded-full ${dotMap[tone] || dotMap.idle}`;
+      }
+
+      function showError(msg, detail = '') {
+        el.apiErrorMsg.textContent = msg;
+        if (detail) {
+          el.apiErrorDetail.textContent = detail;
+          el.apiErrorDetail.classList.remove('hidden');
+        } else {
+          el.apiErrorDetail.classList.add('hidden');
+        }
+        el.apiErrorBanner.classList.remove('hidden');
+      }
+
+      function hideError() {
+        el.apiErrorBanner.classList.add('hidden');
+      }
+
+      function openConfirm(title, text, onOk) {
+        el.confirmTitle.textContent = title;
+        el.confirmText.textContent = text;
+        state.pendingConfirmAction = onOk;
+        el.confirmModal.classList.remove('hidden');
+      }
+
+      function closeConfirm() {
+        el.confirmModal.classList.add('hidden');
+        state.pendingConfirmAction = null;
+      }
+
+      // ---------- Storage ----------
+      function loadSavedAccounts() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          const parsed = raw ? JSON.parse(raw) : [];
+          state.savedAccounts = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          state.savedAccounts = [];
+        }
+      }
+
+      function persistAccounts() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.savedAccounts.slice(0, 12)));
+        } catch {}
+      }
+
+      function saveActiveToHistory(acc) {
+        if (!acc || acc.isDemo) return;
+        state.savedAccounts = state.savedAccounts.filter(
+          (a) => !(a.address === acc.address && a.provider === acc.provider)
+        );
+        state.savedAccounts.unshift(acc);
+        persistAccounts();
+        renderHistory();
+      }
+
+      // ---------- Tabs ----------
+      function switchTab(tab) {
+        const isInbox = tab === 'inbox';
+        el.panelInbox.classList.toggle('hidden', !isInbox);
+        el.panelAlias.classList.toggle('hidden', isInbox);
+        el.tabBtnInbox.setAttribute('aria-selected', String(isInbox));
+        el.tabBtnAlias.setAttribute('aria-selected', String(!isInbox));
+
+        if (isInbox) {
+          el.tabBtnInbox.className = 'px-3.5 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition-all';
+          el.tabBtnAlias.className = 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+        } else {
+          el.tabBtnAlias.className = 'px-3.5 py-1.5 rounded-lg bg-white text-indigo-700 shadow-sm transition-all';
+          el.tabBtnInbox.className = 'px-3.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+        }
+      }
+
+      // ---------- API Helpers ----------
+      async function fetchJson(url, options = {}) {
+        const res = await fetch(url, options);
+        if (res.status === 204) return null;
+        let data = null;
+        try {
+          data = await res.json();
+        } catch {}
+        if (!res.ok) {
+          const errMsg =
+            (data && (data.detail || data.message || (data['hydra:description']))) ||
+            `HTTP ${res.status}`;
+          const err = new Error(errMsg);
+          err.status = res.status;
+          err.retryAfter = res.headers.get('Retry-After');
+          throw err;
+        }
+        return data;
+      }
+
+      async function loadDomains(provider) {
+        if (provider === 'catchmail') {
+          state.domains = ['catchmail.io'];
+          el.domainPreview.textContent = '@catchmail.io';
+          return 'catchmail.io';
+        }
+        const base = MAILTM_APIS[provider];
+        const data = await fetchJson(`${base}/domains`);
+        const members = (data && data['hydra:member']) || [];
+        const active = members.filter((d) => d.isActive !== false).map((d) => d.domain);
+        state.domains = active.length ? active : [];
+        if (state.domains.length) {
+          el.domainPreview.textContent = `@${state.domains[0]}`;
+          return state.domains[0];
+        }
+        throw new Error('No active domains returned by server');
+      }
+
+      async function createEmail() {
+        if (state.isBusy) return;
+        state.isBusy = true;
+        hideError();
+        setStatus('Creating inbox...', 'loading');
+        el.newEmailBtn.disabled = true;
+
+        try {
+          const provider = el.providerSelect.value;
+          state.provider = provider;
+          const prefix = sanitizePrefix(el.customPrefixInput.value) || `tm${randomString(8)}`;
+
+          if (provider === 'catchmail') {
+            const address = `${prefix}@catchmail.io`;
+            state.activeAccount = {
+              provider: 'catchmail',
+              id: address,
+              address,
+              password: null,
+              token: null,
+              createdAt: new Date().toISOString(),
+              isDemo: false
+            };
+          } else {
+            const base = MAILTM_APIS[provider];
+            const domain = await loadDomains(provider);
+            const address = `${prefix}@${domain}`;
+            const password = randomString(16);
+
+            const created = await fetchJson(`${base}/accounts`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ address, password })
+            });
+
+            const tokenRes = await fetchJson(`${base}/token`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ address, password })
+            });
+
+            state.activeAccount = {
+              provider,
+              id: created.id,
+              address: created.address || address,
+              password,
+              token: tokenRes.token,
+              createdAt: new Date().toISOString(),
+              isDemo: false
+            };
+          }
+
+          state.messages = [];
+          saveActiveToHistory(state.activeAccount);
+          renderAccount();
+          renderMessages();
+          setStatus('Inbox active', 'live');
+          showToast('Naya email ready hai!', 'success');
+          resetCountdown();
+        } catch (err) {
+          setStatus('Error', 'error');
+          showError(
+            'Email banane mein problem aayi. Doosra server try karein ya thodi der baad retry karein.',
+            err.message
+          );
+        } finally {
+          state.isBusy = false;
+          el.newEmailBtn.disabled = false;
+        }
+      }
+
+      async function refreshInbox(manual = false) {
+        const acc = state.activeAccount;
+        if (!acc) {
+          if (manual) showToast('Pehle "New Email" par tap karein', 'info');
+          return;
+        }
+        if (acc.isDemo) {
+          if (manual) showToast('Ye demo email hai', 'info');
+          return;
+        }
+        if (state.isBusy) return;
+
+        state.isBusy = true;
+        el.refreshIcon.classList.add('spin');
+        setStatus('Checking inbox...', 'loading');
+
+        try {
+          if (acc.provider === 'catchmail') {
+            const addrEncoded = encodeURIComponent(acc.address);
+            const data = await fetchJson(`${CATCHMAIL_API}/api/v1/mailbox?address=${addrEncoded}`);
+            const list = (data && data.messages) || [];
+            state.messages = list.map((m) => ({
+              id: m.id,
+              from: m.from || 'Unknown sender',
+              subject: m.subject || '(No subject)',
+              date: m.date || '',
+              intro: m.intro || '',
+              raw: m,
+              isFull: false
+            }));
+          } else {
+            const base = MAILTM_APIS[acc.provider];
+            const data = await fetchJson(`${base}/messages`, {
+              headers: { Authorization: `Bearer ${acc.token}` }
+            });
+            const list = (data && data['hydra:member']) || [];
+            state.messages = list.map((m) => ({
+              id: m.id,
+              from: (m.from && (m.from.name ? `${m.from.name} <${m.from.address}>` : m.from.address)) || 'Unknown sender',
+              subject: m.subject || '(No subject)',
+              date: m.createdAt || '',
+              intro: m.intro || '',
+              raw: m,
+              isFull: false
+            }));
+          }
+
+          hideError();
+          renderMessages();
+          setStatus('Inbox live', 'live');
+          if (manual) showToast(`Inbox updated (${state.messages.length})`, 'success');
+          resetCountdown();
+        } catch (err) {
+          setStatus('Sync issue', 'error');
+          if (err.status === 429) {
+            const wait = err.retryAfter || '20';
+            showError(`Rate limit: Please ${wait} second wait karke retry karein.`, err.message);
+            state.countdown = Math.max(Number(wait) || 22, 20);
+          } else {
+            showError('Inbox refresh nahi ho paya.', err.message);
+          }
+        } finally {
+          state.isBusy = false;
+          el.refreshIcon.classList.remove('spin');
+        }
+      }
+
+      async function openMessage(msg) {
+        state.selectedMessage = msg;
+        el.modalSubject.textContent = msg.subject || '(No subject)';
+        el.modalFrom.textContent = `From: ${msg.from || 'Unknown'}`;
+        el.modalDate.textContent = formatDate(msg.date);
+        el.modalOtpBar.classList.add('hidden');
+        el.modalBodyContainer.innerHTML = '<p class="text-sm text-slate-400">Loading message...</p>';
+        el.messageModal.classList.remove('hidden');
+
+        try {
+          let textBody = '';
+          let htmlBody = '';
+
+          if (msg.isDemo) {
+            textBody = msg.text || '';
+            htmlBody = msg.html || '';
+          } else if (state.activeAccount.provider === 'catchmail') {
+            const addr = encodeURIComponent(state.activeAccount.address);
+            const full = await fetchJson(
+              `${CATCHMAIL_API}/api/v1/message/${encodeURIComponent(msg.id)}?mailbox=${addr}`
+            );
+            textBody = (full && full.body && full.body.text) || '';
+            htmlBody = (full && full.body && full.body.html) || '';
+          } else {
+            const base = MAILTM_APIS[state.activeAccount.provider];
+            const full = await fetchJson(`${base}/messages/${encodeURIComponent(msg.id)}`, {
+              headers: { Authorization: `Bearer ${state.activeAccount.token}` }
+            });
+            textBody = (full && full.text) || '';
+            htmlBody = Array.isArray(full && full.html) ? full.html.join('\n') : ((full && full.html) || '');
+          }
+
+          const otp = extractOtp(`${msg.subject} ${textBody}`);
+          if (otp) {
+            el.modalOtpCode.textContent = otp;
+            el.modalOtpBar.classList.remove('hidden');
+          }
+
+          if (htmlBody && htmlBody.trim()) {
+            const iframe = document.createElement('iframe');
+            iframe.className = 'email-frame';
+            iframe.setAttribute('sandbox', '');
+            iframe.srcdoc = htmlBody;
+            el.modalBodyContainer.innerHTML = '';
+            el.modalBodyContainer.appendChild(iframe);
+          } else {
+            el.modalBodyContainer.innerHTML = `<pre class="whitespace-pre-wrap text-sm text-slate-700 font-sans leading-relaxed">${escapeHtml(textBody || 'Empty message body.')}</pre>`;
+          }
+        } catch (err) {
+          el.modalBodyContainer.innerHTML = `<p class="text-sm text-rose-600">Message load nahi hua: ${escapeHtml(err.message)}</p>`;
+        }
+      }
+
+      function closeMessageModal() {
+        el.messageModal.classList.add('hidden');
+        state.selectedMessage = null;
+      }
+
+      async function deleteSelectedMessage() {
+        const msg = state.selectedMessage;
+        const acc = state.activeAccount;
+        if (!msg || !acc) return;
+
+        if (msg.isDemo) {
+          state.messages = state.messages.filter((m) => m.id !== msg.id);
+          renderMessages();
+          closeMessageModal();
+          showToast('Demo message deleted', 'info');
+          return;
+        }
+
+        try {
+          if (acc.provider === 'catchmail') {
+            const addr = encodeURIComponent(acc.address);
+            await fetchJson(
+              `${CATCHMAIL_API}/api/v1/message/${encodeURIComponent(msg.id)}?mailbox=${addr}`,
+              { method: 'DELETE' }
+            );
+          } else {
+            const base = MAILTM_APIS[acc.provider];
+            await fetchJson(`${base}/messages/${encodeURIComponent(msg.id)}`, {
+              method: 'DELETE',
+              headers: { Authorization: `Bearer ${acc.token}` }
+            });
+          }
+          state.messages = state.messages.filter((m) => m.id !== msg.id);
+          renderMessages();
+          closeMessageModal();
+          showToast('Message deleted', 'success');
+        } catch (err) {
+          showToast(`Delete failed: ${err.message}`, 'error');
+        }
+      }
+
+      function loadDemoEmail() {
+        const sample = {
+          id: `demo-${Date.now()}`,
+          from: 'TempMail Studio Demo <no-reply@example.com>',
+          subject: 'Your verification code is 482910',
+          date: new Date().toISOString(),
+          intro: 'Use OTP 482910 to verify your test signup.',
+          text: 'Hello!\n\nYour one-time verification code (OTP) is: 482910\n\nYe ek sample test email hai jo dikhata hai ki inbox aur OTP auto-detect kaise kaam karta hai.',
+          html: '<div style="font-family:sans-serif;padding:16px;color:#0f172a;"><h2 style="margin:0 0 8px;">Verification Code</h2><p style="margin:0 0 12px;color:#475569;">Use this sample OTP to verify your test signup:</p><div style="font-size:28px;font-weight:700;letter-spacing:4px;color:#4338ca;background:#eef2ff;padding:12px 16px;border-radius:10px;display:inline-block;">482910</div><p style="margin-top:16px;font-size:12px;color:#64748b;">Ye ek sample email preview hai.</p></div>',
+          isDemo: true
+        };
+        if (!state.activeAccount) {
+          state.activeAccount = {
+            provider: 'catchmail',
+            id: 'demo-preview',
+            address: 'demo-preview@catchmail.io',
+            createdAt: new Date().toISOString(),
+            isDemo: true
+          };
+          renderAccount();
+        }
+        state.messages.unshift(sample);
+        renderMessages();
+        hideError();
+        showToast('Sample email added!', 'success');
+      }
+
+      // ---------- Render ----------
+      function renderAccount() {
+        const acc = state.activeAccount;
+        if (acc) {
+          el.activeEmailText.textContent = acc.address;
+          el.copyEmailBtn.disabled = false;
+          el.deleteAccountBtn.disabled = false;
+        } else {
+          el.activeEmailText.textContent = 'No active inbox yet';
+          el.copyEmailBtn.disabled = true;
+          el.deleteAccountBtn.disabled = true;
+        }
+      }
+
+      function renderMessages() {
+        el.msgCountBadge.textContent = String(state.messages.length);
+        if (!state.messages.length) {
+          el.inboxList.innerHTML = `
+            <div class="px-6 py-12 text-center text-slate-400">
+              <svg class="w-10 h-10 mx-auto mb-2.5 text-slate-300" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+              </svg>
+              <p class="text-sm font-medium text-slate-500">Inbox khaali hai</p>
+              <p class="text-xs mt-1">Upar wala email copy karke signup/OTP bhejo — message yahan live dikhega.</p>
+            </div>
+          `;
+          return;
+        }
+
+        el.inboxList.innerHTML = '';
+        state.messages.forEach((msg) => {
+          const row = document.createElement('button');
+          row.type = 'button';
+          row.className = 'w-full text-left px-4 sm:px-6 py-3.5 hover:bg-slate-50 transition-colors flex items-start justify-between gap-3';
+          const otp = extractOtp(`${msg.subject} ${msg.intro}`);
+          row.innerHTML = `
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <p class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(msg.subject || '(No subject)')}</p>
+                ${otp ? `<span class="px-1.5 py-0.5 text-[10px] font-bold mono rounded bg-emerald-100 text-emerald-700 shrink-0">${escapeHtml(otp)}</span>` : ''}
+              </div>
+              <p class="text-xs text-slate-500 truncate mt-0.5">${escapeHtml(msg.from || 'Unknown')}</p>
+              ${msg.intro ? `<p class="text-xs text-slate-400 truncate mt-0.5">${escapeHtml(msg.intro)}</p>` : ''}
+            </div>
+            <span class="text-[11px] text-slate-400 shrink-0">${escapeHtml(formatDate(msg.date))}</span>
+          `;
+          row.addEventListener('click', () => openMessage(msg));
+          el.inboxList.appendChild(row);
+        });
+      }
+
+      function renderHistory() {
+        if (!state.savedAccounts.length) {
+          el.historySection.classList.add('hidden');
+          return;
+        }
+        el.historySection.classList.remove('hidden');
+        el.historyList.innerHTML = '';
+
+        state.savedAccounts.forEach((acc) => {
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-100';
+          row.innerHTML = `
+            <div class="min-w-0">
+              <p class="mono text-xs font-semibold text-slate-800 truncate">${escapeHtml(acc.address)}</p>
+              <p class="text-[10px] text-slate-400">${escapeHtml(acc.provider)} · ${escapeHtml(formatDate(acc.createdAt))}</p>
+            </div>
+            <button type="button" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-300 text-xs font-medium text-indigo-700 shrink-0">
+              Use
+            </button>
+          `;
+          row.querySelector('button').addEventListener('click', () => {
+            state.activeAccount = acc;
+            state.provider = acc.provider;
+            el.providerSelect.value = acc.provider;
+            state.messages = [];
+            renderAccount();
+            renderMessages();
+            showToast('Inbox loaded', 'info');
+            refreshInbox(false);
+          });
+          el.historyList.appendChild(row);
+        });
+      }
+
+      // ---------- Gmail Alias Generator ----------
+      function generateAliases() {
+        const raw = el.realGmailInput.value.trim().toLowerCase();
+        if (!raw || !raw.includes('@')) {
+          showToast('Sahi Gmail address enter karein', 'error');
+          return;
+        }
+        const [localRaw, domain] = raw.split('@');
+        const cleanLocal = localRaw.split('+')[0].replace(/\./g, '');
+        if (!cleanLocal) {
+          showToast('Invalid email username', 'error');
+          return;
+        }
+        const tag = sanitizePrefix(el.aliasTagInput.value) || 'test';
+        const results = new Set();
+
+        results.add(`${cleanLocal}+${tag}@${domain}`);
+        results.add(`${cleanLocal}+${tag}${Math.floor(10 + Math.random() * 89)}@${domain}`);
+        results.add(`${cleanLocal}+${randomString(4)}@${domain}`);
+
+        if (cleanLocal.length > 2) {
+          for (let i = 1; i < Math.min(cleanLocal.length, 5); i++) {
+            results.add(`${cleanLocal.slice(0, i)}.${cleanLocal.slice(i)}@${domain}`);
+          }
+          if (cleanLocal.length > 4) {
+            results.add(`${cleanLocal.slice(0, 2)}.${cleanLocal.slice(2, 4)}.${cleanLocal.slice(4)}@${domain}`);
+          }
+        }
+
+        el.aliasResults.innerHTML = '';
+        results.forEach((alias) => {
+          const item = document.createElement('div');
+          item.className = 'flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200';
+          item.innerHTML = `
+            <span class="mono text-xs sm:text-sm font-medium text-slate-800 truncate">${escapeHtml(alias)}</span>
+            <button type="button" class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shrink-0">
+              Copy
+            </button>
+          `;
+          item.querySelector('button').addEventListener('click', () => copyText(alias, 'Alias copied!'));
+          el.aliasResults.appendChild(item);
+        });
+      }
+
+      // ---------- Auto Refresh ----------
+      function resetCountdown() {
+        state.countdown = 22;
+        updateCountdownLabel();
+      }
+
+      function updateCountdownLabel() {
+        if (el.autoRefreshToggle.checked && state.activeAccount && !state.activeAccount.isDemo) {
+          el.countdownLabel.textContent = `(${state.countdown}s)`;
+        } else {
+          el.countdownLabel.textContent = '';
+        }
+      }
+
+      function startTimer() {
+        if (state.timerId) clearInterval(state.timerId);
+        state.timerId = setInterval(() => {
+          if (!el.autoRefreshToggle.checked || !state.activeAccount || state.activeAccount.isDemo || state.isBusy) {
+            updateCountdownLabel();
+            return;
+          }
+          state.countdown -= 1;
+          if (state.countdown <= 0) {
+            resetCountdown();
+            refreshInbox(false);
+          } else {
+            updateCountdownLabel();
+          }
+        }, 1000);
+      }
+
+      // ---------- Events ----------
+      el.tabBtnInbox.addEventListener('click', () => switchTab('inbox'));
+      el.tabBtnAlias.addEventListener('click', () => switchTab('alias'));
+
+      el.providerSelect.addEventListener('change', async () => {
+        state.provider = el.providerSelect.value;
+        el.domainPreview.textContent = state.provider === 'catchmail' ? '@catchmail.io' : '@loading...';
+        try {
+          await loadDomains(state.provider);
+        } catch {
+          el.domainPreview.textContent = `@${state.provider}`;
+        }
+      });
+
+      el.newEmailBtn.addEventListener('click', createEmail);
+      el.copyEmailBtn.addEventListener('click', () => {
+        if (state.activeAccount) copyText(state.activeAccount.address, 'Email copied!');
+      });
+      el.refreshBtn.addEventListener('click', () => refreshInbox(true));
+      el.autoRefreshToggle.addEventListener('change', updateCountdownLabel);
+
+      el.deleteAccountBtn.addEventListener('click', () => {
+        if (!state.activeAccount) return;
+        openConfirm(
+          'Remove active inbox?',
+          `Kya aap ${state.activeAccount.address} ko screen se hatana chahte hain?`,
+          () => {
+            state.activeAccount = null;
+            state.messages = [];
+            renderAccount();
+            renderMessages();
+            setStatus('Ready', 'idle');
+            showToast('Inbox removed', 'info');
+          }
+        );
+      });
+
+      el.clearHistoryBtn.addEventListener('click', () => {
+        openConfirm(
+          'Clear all history?',
+          'Saare locally saved temp inboxes history se delete ho jayenge.',
+          () => {
+            state.savedAccounts = [];
+            persistAccounts();
+            renderHistory();
+            showToast('History cleared', 'info');
+          }
+        );
+      });
+
+      el.dismissErrorBtn.addEventListener('click', hideError);
+      el.retryApiBtn.addEventListener('click', () => refreshInbox(true));
+      el.loadDemoBtn.addEventListener('click', loadDemoEmail);
+      el.demoToolbarBtn.addEventListener('click', loadDemoEmail);
+
+      el.generateAliasBtn.addEventListener('click', generateAliases);
+
+      el.closeModalBtn.addEventListener('click', closeMessageModal);
+      el.modalCloseFooterBtn.addEventListener('click', closeMessageModal);
+      el.modalDeleteMsgBtn.addEventListener('click', deleteSelectedMessage);
+      el.modalCopyOtpBtn.addEventListener('click', () => {
+        const otp = el.modalOtpCode.textContent.trim();
+        if (otp) copyText(otp, 'OTP copied!');
+      });
+      el.messageModal.addEventListener('click', (e) => {
+        if (e.target === el.messageModal) closeMessageModal();
+      });
+
+      el.confirmCancelBtn.addEventListener('click', closeConfirm);
+      el.confirmOkBtn.addEventListener('click', () => {
+        const action = state.pendingConfirmAction;
+        closeConfirm();
+        if (action) action();
+      });
+
+      // ---------- Init ----------
+      loadSavedAccounts();
+      renderHistory();
+      renderAccount();
+      renderMessages();
+      startTimer();
+    })();
+  </script>
+</body>
+</html>
+
